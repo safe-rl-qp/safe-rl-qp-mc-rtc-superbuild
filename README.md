@@ -305,6 +305,8 @@ The images are built from this repository and published on every push to `main` 
 - `<distro>-devcontainer-latest`: all dependencies, the `mc_*` aliases above, and a pre-filled compilation cache. You still build the superbuild inside the container (`mc_build`, see [Build](#build)), but it only takes a few minutes.
 - `<distro>-standalone-release-latest`: everything already built and installed (including H1 and the RL controller), ready to run.
 
+To run `mc_mujoco` on an NVIDIA GPU instead of software rendering, use the `.devcontainer/<distro>-nvidia` configurations (see [doc/devcontainer.md](doc/devcontainer.md#using-nvidia-gpus)).
+
 ## Contributing and issues
 
 Since this repository is a fork of [mc-rtc-superbuild](https://github.com/mc-rtc/mc-rtc-superbuild), if you run into installation issues we recommend addressing them directly on the original repo. Likewise, since the superbuild is just a collection of CMake files, issues with a specific project are best reported directly on that project's repo.

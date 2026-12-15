@@ -11,11 +11,21 @@ if(WITH_ROS_SUPPORT)
     CATKIN_BUILD_ARGS -DCATKIN_ENABLE_TESTING:BOOL=OFF
                       -DCMAKE_POLICY_VERSION_MINIMUM=3.5
   )
+
+  if(NOT WITH_MC_RTC_RVIZ_PANEL)
+    # Explicitely skip building the mc_rtc_ros package when WITH_MC_RTC_RVIZ_PANEL=OFF
+    # e.g colcon build --packages-skip mc_rtc_rviz_panel mc_rtc_ticker
+    # This prevents colcon from building the package if mc_rtc_ros was previously cloned (from a previous run with WITH_MC_RTC_RVIZ_PANEL=ON)
+    set(COLCON_SKIP_PACKAGES "")
+    list(APPEND COLCON_SKIP_PACKAGES "mc_rtc_rviz_panel")
+    list(APPEND COLCON_SKIP_PACKAGES "mc_rtc_ticker")
+  endif()
   CreateCatkinWorkspace(
     ID mc_rtc_ws
     DIR "catkin_ws"
     CATKIN_BUILD
-    CATKIN_BUILD_ARGS -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    CATKIN_BUILD_ARGS -DCMAKE_POLICY_VERSION_MINIMUM=3.5 COLCON_SKIP_PACKAGES
+                      ${COLCON_SKIP_PACKAGES}
     PARALLEL_JOBS 8
   )
 endif()
@@ -74,21 +84,43 @@ AddProject(
   APT_PACKAGES libsch-core-dev
 )
 
-if(DISTRO STREQUAL "jammy"
-   OR DISTRO STREQUAL "noble"
-   OR DISTRO STREQUAL "resolute"
-)
-  set(MESH_SAMPLING_ARGS "-DUSE_LEGACY_QHULL_STREAM=ON")
+set(QHULL_DEPENDS "")
+set(QHULL_CMAKE_ARGS "-DUSE_SYSTEM_QHULL=${USE_SYSTEM_QHULL}")
+if(NOT USE_SYSTEM_QHULL)
+  AddProject(
+    qhull
+    GITHUB qhull/qhull
+    GIT_TAG d1c2fc0caa5f644f3a0f220290d4a868c68ed4f6
+    CMAKE_ARGS -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON
+                                       -DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=ON
+  )
+  set(QHULL_DEPENDS qhull)
+  list(APPEND QHULL_CMAKE_ARGS "-DQHULL_ROOT=${CMAKE_INSTALL_PREFIX}"
+       "-DQhull_DIR=${CMAKE_INSTALL_PREFIX}/lib/cmake/Qhull"
+  )
+endif()
+
+if(USE_SYSTEM_QHULL)
+  if(DISTRO STREQUAL "jammy"
+     OR DISTRO STREQUAL "noble"
+     OR DISTRO STREQUAL "resolute"
+  )
+    set(MESH_SAMPLING_ARGS "-DUSE_LEGACY_QHULL_STREAM=ON")
+  else()
+    set(MESH_SAMPLING_ARGS "-DUSE_LEGACY_QHULL_STREAM=OFF")
+  endif()
 else()
   set(MESH_SAMPLING_ARGS "-DUSE_LEGACY_QHULL_STREAM=OFF")
 endif()
+
 AddProject(
   mesh-sampling
   GITHUB jrl-umi3218/mesh_sampling
   GIT_TAG origin/master
   APT_PACKAGES libmesh-sampling-dev
-  APT_DEPENDENCIES libgtest-dev libqhull-dev libassimp-dev
-  CMAKE_ARGS ${MESH_SAMPLING_ARGS}
+  APT_DEPENDENCIES libgtest-dev libassimp-dev
+  CMAKE_ARGS ${MESH_SAMPLING_ARGS} ${QHULL_CMAKE_ARGS}
+  DEPENDS ${QHULL_DEPENDS}
 )
 
 if(PYTHON_BINDING)
@@ -234,6 +266,7 @@ set(mc_rtc_DEPENDS
     mesh-sampling
     mc_rtc_ros_compat
 )
+list(APPEND mc_rtc_DEPENDS ${QHULL_DEPENDS})
 set(mc_rtc_APT_PACKAGES libmc-rtc-dev mc-rtc-utils python-mc-rtc python3-mc-rtc)
 if(WITH_ROS_SUPPORT)
   AddCatkinProject(
@@ -275,20 +308,26 @@ AddProject(mc_rtc
   GITHUB bastien-muraccioli/mc_rtc
   GIT_TAG origin/master
   CMAKE_ARGS -DMC_LOG_UI_PYTHON_EXECUTABLE=${MC_LOG_UI_PYTHON_EXECUTABLE}
-             ${MC_RTC_ROS_OPTION} ${MC_RTC_EXTRA_OPTIONS}
+             ${MC_RTC_ROS_OPTION} ${MC_RTC_EXTRA_OPTIONS} ${QHULL_CMAKE_ARGS}
   DEPENDS ${mc_rtc_DEPENDS}
   APT_PACKAGES ${mc_rtc_APT_PACKAGES}
 )
 
 if(WITH_ROS_SUPPORT)
-  AddCatkinProject(
-    mc_rtc_ros
-    GITHUB jrl-umi3218/mc_rtc_ros
-    GIT_TAG origin/master
-    WORKSPACE mc_rtc_ws
-    DEPENDS mc_rtc
-    APT_PACKAGES ros-${ROS_DISTRO}-mc-rtc-plugin ros-${ROS_DISTRO}-mc-rtc-tools
-  )
+  if(NOT WITH_MC_RTC_RVIZ_PANEL)
+    # Retrieve the value of COLCON_SKIP_PACKAGES after the function call
+    get_property(SKIP_PACKAGES GLOBAL PROPERTY COLCON_SKIP_PACKAGES)
+    message(STATUS "after ColconSkipPackage, COLCON_SKIP_PACKAGES: ${SKIP_PACKAGES}")
+  else()
+    AddCatkinProject(
+      mc_rtc_ros
+      GITHUB jrl-umi3218/mc_rtc_ros
+      GIT_TAG origin/master
+      WORKSPACE mc_rtc_ws
+      DEPENDS mc_rtc
+      APT_PACKAGES ros-${ROS_DISTRO}-mc-rtc-plugin ros-${ROS_DISTRO}-mc-rtc-tools
+    )
+  endif()
 endif()
 
 set(MC_STATE_OBSERVATION_DEPENDS mc_rtc)
